@@ -3,6 +3,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../services/auth_service.dart';
 import '../../services/crypto_service.dart';
 import '../../services/wallet_service.dart';
+import '../../services/notification_service.dart';
 import '../../utils/fiat_format.dart';
 import 'auth/sign_in_screen.dart';
 import '../../widgets/profile_avatar.dart';
@@ -18,6 +19,7 @@ import 'crypto/my_crypto_screen.dart';
 import 'wallet/ngn_wallet_screen.dart';
 import 'settings/settings_screen.dart';
 import 'settings/transaction_history_screen.dart';
+import 'settings/notifications_screen.dart';
 
 const _kBlue = Color(0xFF0E24A0);
 const _kDark = Color(0xFF111827);
@@ -31,7 +33,8 @@ class DashboardScreen extends StatefulWidget {
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends State<DashboardScreen> {
+class _DashboardScreenState extends State<DashboardScreen>
+    with WidgetsBindingObserver {
   int _activeNav = 0;
   bool _isLoading = true;
   String? _error;
@@ -44,11 +47,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Every signed-in path lands here, so this is where the device is linked
+    // to the user for push.
+    NotificationService.instance.registerDeviceToken();
     _loadAll();
   }
 
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Pick up broadcasts that arrived while the app was in the background.
+    if (state == AppLifecycleState.resumed) {
+      NotificationService.instance.fetchServerNotifications();
+    }
+  }
+
   Future<void> _loadAll() async {
-    await Future.wait([_loadUser(), _loadBalance(), _loadPrices()]);
+    await Future.wait([
+      _loadUser(),
+      _loadBalance(),
+      _loadPrices(),
+      NotificationService.instance.fetchServerNotifications(),
+    ]);
   }
 
   Future<void> _loadPrices() async {
@@ -249,30 +275,88 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ],
               ),
-              GestureDetector(
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const SettingsScreen()),
-                ),
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.white,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.07),
-                        blurRadius: 8,
+              Row(
+                children: [
+                  GestureDetector(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+                    ),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.07),
+                            blurRadius: 8,
+                          ),
+                        ],
                       ),
-                    ],
+                      // Rebuilds whenever the service's unread count changes,
+                      // e.g. when a push arrives while this screen is open.
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: NotificationService.instance.unreadCount,
+                        builder: (context, unread, _) => Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          const Center(
+                            child: Icon(Icons.notifications_outlined, size: 22, color: _kDark),
+                          ),
+                          if (unread > 0)
+                            Positioned(
+                              right: -2,
+                              top: -2,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEF4444),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: Colors.white, width: 1.5),
+                                ),
+                                constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                                child: Center(
+                                  child: Text(
+                                    unread > 99 ? '99+' : '$unread',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                        ),
+                      ),
+                    ),
                   ),
-                  child: const Icon(
-                    Icons.settings_outlined,
-                    size: 22,
-                    color: _kDark,
+                  const SizedBox(width: 10),
+                  GestureDetector(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                    ),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.07),
+                            blurRadius: 8,
+                          ),
+                        ],
+                      ),
+                      child: const Icon(Icons.settings_outlined, size: 22, color: _kDark),
+                    ),
                   ),
-                ),
+                ],
               ),
             ],
           ),
@@ -408,116 +492,116 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   // ── Quick links ─────────────────────────────────────────────────────────────
 
-Widget _buildQuickLinks() {
-  const links = [
-    _QuickLinkData(
-      label: 'Send',
-      icon: Icons.north_east_rounded,
-      screen: TransferCryptoScreen(),
-    ),
-    _QuickLinkData(
-      label: 'Receive',
-      icon: Icons.south_west_rounded,
-      screen: DepositCryptoScreen(),
-    ),
-    _QuickLinkData(
-      label: 'Swap',
-      icon: FontAwesomeIcons.rightLeft,
-      screen: SwapCryptoScreen(),
-      enabled: kSwapCryptoEnabled,
-    ),
-    _QuickLinkData(
-      label: kBuyCryptoEnabled ? 'Buy & Sell' : 'Sell',
-      icon: FontAwesomeIcons.creditCard,
-      screen: BuyCryptoScreen(initialSell: !kBuyCryptoEnabled),
-    ),
-  ];
+  Widget _buildQuickLinks() {
+    const links = [
+      _QuickLinkData(
+        label: 'Send',
+        icon: Icons.north_east_rounded,
+        screen: TransferCryptoScreen(),
+      ),
+      _QuickLinkData(
+        label: 'Receive',
+        icon: Icons.south_west_rounded,
+        screen: DepositCryptoScreen(),
+      ),
+      _QuickLinkData(
+        label: 'Swap',
+        icon: FontAwesomeIcons.rightLeft,
+        screen: SwapCryptoScreen(),
+        enabled: kSwapCryptoEnabled,
+      ),
+      _QuickLinkData(
+        label: kBuyCryptoEnabled ? 'Buy & Sell' : 'Sell',
+        icon: FontAwesomeIcons.creditCard,
+        screen: BuyCryptoScreen(initialSell: !kBuyCryptoEnabled),
+      ),
+    ];
 
-  return Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 20),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Quick Actions',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: _kDark,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Quick Actions',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: _kDark,
+            ),
           ),
-        ),
-        const SizedBox(height: 18),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: links.map((link) {
-            return GestureDetector(
-              onTap: () => link.enabled
-                  ? Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => link.screen),
-                    )
-                  : showComingSoon(context, link.label),
-              child: SizedBox(
-                width: 72,
-                child: Column(
-                  children: [
-                    Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Container(
-                          width: 58,
-                          height: 58,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF5F7FB),
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.05),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
+          const SizedBox(height: 18),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: links.map((link) {
+              return GestureDetector(
+                onTap: () => link.enabled
+                    ? Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => link.screen),
+                      )
+                    : showComingSoon(context, link.label),
+                child: SizedBox(
+                  width: 72,
+                  child: Column(
+                    children: [
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Container(
+                            width: 58,
+                            height: 58,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF5F7FB),
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.05),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: Center(
+                              child: Icon(
+                                link.icon,
+                                size: 22,
+                                color: link.enabled
+                                    ? const Color(0xFF2457F5)
+                                    : _kGrey,
                               ),
-                            ],
-                          ),
-                          child: Center(
-                            child: Icon(
-                              link.icon,
-                              size: 22,
-                              color: link.enabled
-                                  ? const Color(0xFF2457F5)
-                                  : _kGrey,
                             ),
                           ),
-                        ),
-                        if (!link.enabled)
-                          const Positioned(
-                            top: -4,
-                            right: -8,
-                            child: ComingSoonBadge(),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      link.label,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: _kDark,
+                          if (!link.enabled)
+                            const Positioned(
+                              top: -4,
+                              right: -8,
+                              child: ComingSoonBadge(),
+                            ),
+                        ],
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 10),
+                      Text(
+                        link.label,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: _kDark,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            );
-          }).toList(),
-        ),
-      ],
-    ),
-  );
-}
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
 
   // ── Services ────────────────────────────────────────────────────────────────
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
+import '../../services/notification_service.dart';
 import '../../services/token_storage.dart';
 import 'customer_support_chat_screen.dart';
 import 'notifications_screen.dart';
@@ -34,6 +35,9 @@ class SettingsScreen extends StatelessWidget {
     );
 
     if (confirmed != true) return;
+
+    // Stop pushes for this user reaching the device after they sign out.
+    await NotificationService.instance.unregisterDeviceToken();
 
     final storage = TokenStorage();
     final refresh = await storage.getRefresh();
